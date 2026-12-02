@@ -1,0 +1,15 @@
+pipeline {
+  agent any
+  options { timestamps(); disableConcurrentBuilds() }
+  triggers { pollSCM('H/2 * * * *') }
+  environment { IMAGE='secure-campus-portal'; CONTAINER='campus-portal' }
+  stages {
+    stage('Checkout') { steps { checkout scm } }
+    stage('Install') { steps { bat 'py -m pip install -r requirements.txt' } }
+    stage('Unit tests') { steps { bat 'py -m unittest discover -s tests -v' } }
+    stage('Build image') { steps { script { env.TAG="build-${env.BUILD_NUMBER}" }; bat 'docker build -t %IMAGE%:%TAG% .' } }
+    stage('Trivy scan') { steps { bat 'trivy image --exit-code 0 --severity HIGH,CRITICAL %IMAGE%:%TAG%' } }
+    stage('Deploy') { steps { bat 'docker rm -f %CONTAINER% 2>NUL & docker run -d --name %CONTAINER% --restart unless-stopped -p 5000:5000 -v campus_portal_data:/app/instance %IMAGE%:%TAG%' } }
+  }
+  post { success { echo 'Tests, image build, Trivy scan and deployment completed.' } }
+}
